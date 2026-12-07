@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sun, Moon, Shield, Lock, Smartphone, Laptop, AlertTriangle, CheckCircle, RefreshCw, KeyRound, Globe, MapPin } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../supabaseClient';
-import { fetchRealTimeLocation } from '../utils/geolocation';
+import { fetchRealTimeLocation, LAST_LOC_STORAGE_KEY } from '../utils/geolocation';
 
 const detectBrowser = () => {
   const ua = navigator.userAgent;
@@ -56,7 +56,7 @@ export default function Login({
   // Simulation & telemetry toggles
   const [simLocation, setSimLocation] = useState(() => {
     try {
-      const last = localStorage.getItem('ztn_last_location');
+      const last = localStorage.getItem(LAST_LOC_STORAGE_KEY);
       if (last && !last.includes('Kasturba Road') && !last.includes('Offline')) {
         return last;
       }
@@ -75,7 +75,7 @@ export default function Login({
       if (loc && (loc.address || loc.shortLocation)) {
         const resolved = loc.address || loc.shortLocation;
         setSimLocation(resolved);
-        try { localStorage.setItem('ztn_last_location', resolved); } catch {}
+        try { localStorage.setItem(LAST_LOC_STORAGE_KEY, resolved); } catch {}
       }
     } catch (err) {
       console.warn('Real-time location detection fallback:', err);
@@ -110,7 +110,7 @@ export default function Login({
           const loc = await fetchRealTimeLocation();
           effectiveLocation = loc.address || loc.shortLocation || 'Bengaluru, Karnataka, India';
           setSimLocation(effectiveLocation);
-          try { localStorage.setItem('ztn_last_location', effectiveLocation); } catch {}
+          try { localStorage.setItem(LAST_LOC_STORAGE_KEY, effectiveLocation); } catch {}
         } catch {
           effectiveLocation = 'Bengaluru, Karnataka, India';
         }
@@ -162,7 +162,7 @@ export default function Login({
     try {
       const effectiveLoc = (simLocation && simLocation !== 'Detecting location...') 
         ? simLocation 
-        : (localStorage.getItem('ztn_last_location') || 'Bengaluru, Karnataka, India');
+        : (localStorage.getItem(LAST_LOC_STORAGE_KEY) || 'Bengaluru, Karnataka, India');
 
       const response = await fetch('/api/auth/register', {
         method: 'POST',

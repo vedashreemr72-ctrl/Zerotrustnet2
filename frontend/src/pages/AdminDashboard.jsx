@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Shield, Users, FileText, AlertTriangle, Landmark, TrendingUp, Lock, Unlock, PhoneCall, Laptop, Activity, HardDrive, ExternalLink, MapPin, Globe, Navigation, X, UserCheck, UserPlus, CameraOff, RefreshCw, BarChart3 } from 'lucide-react';
 import SecurityTrendGraph from '../components/SecurityTrendGraph';
 import { formatLocalTime, formatShortTime, formatLocalDateTime } from '../utils/timeFormat';
-import { fetchRealTimeLocation } from '../utils/geolocation';
+import { fetchRealTimeLocation, REAL_LOC_CACHE_KEY, LAST_LOC_STORAGE_KEY } from '../utils/geolocation';
 
 export default function AdminDashboard({ token, user, onLogout, isActive = true }) {
   const [data, setData] = useState(null);
@@ -31,20 +31,20 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
   // Live physical location detected from system hardware / network (no random or hardcoded locations)
   const [liveSystemLocation, setLiveSystemLocation] = useState(() => {
     try {
-      const cached = sessionStorage.getItem('ztn_real_loc');
+      const cached = sessionStorage.getItem(REAL_LOC_CACHE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed?.address && !parsed.address.includes('Offline') && !parsed.address.includes('Kasturba Road')) {
           return parsed.address;
         }
       }
-      const last = localStorage.getItem('ztn_last_location');
+      const last = localStorage.getItem(LAST_LOC_STORAGE_KEY);
       if (last && !last.includes('Kasturba Road') && !last.includes('Offline')) {
         return last;
       }
-      return 'Bengaluru, Karnataka, India';
+      return 'Detecting location...';
     } catch {
-      return 'Bengaluru, Karnataka, India';
+      return 'Detecting location...';
     }
   });
 

@@ -23,6 +23,8 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 import urllib.request
+import urllib.parse
+import ipaddress
 
 if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
     try:
@@ -50,6 +52,50 @@ CORS(app)
 
 SECRET_KEY = os.getenv("SECRET_KEY", "ZTN_SUPER_SECRET_KEY_CYBER_2026")
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zerotrust.db")
+
+
+def is_public_ip(ip_str):
+    """Return True when ip_str is a valid public/global IPv4 or IPv6 address."""
+    if not ip_str:
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(str(ip_str).strip())
+        return ip_obj.is_global
+    except ValueError:
+        return False
+
+
+def get_client_ip(req=None):
+    """Extract the real client IP behind reverse proxies such as Render or Cloudflare."""
+    req = req or request
+    candidates = []
+    for header in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP"):
+        val = req.headers.get(header)
+        if val:
+            candidates.append(val.strip())
+
+    xff = req.headers.get("X-Forwarded-For", "")
+    if xff:
+        for part in xff.split(","):
+            part = part.strip()
+            if part:
+                candidates.append(part)
+
+    if req.remote_addr:
+        candidates.append(req.remote_addr.strip())
+
+    for cand in candidates:
+        if is_public_ip(cand):
+            return cand
+
+    for cand in candidates:
+        try:
+            ipaddress.ip_address(cand)
+            return cand
+        except ValueError:
+            continue
+
+    return "127.0.0.1"
 
 # ── DATABASE LAYER ─────────────────────────────────────────────────────────────
 
@@ -920,7 +966,7 @@ def api_login():
     
     if not row:
         conn.close()
-        client_ip = data.get("ip_addr") or request.remote_addr or "127.0.0.1"
+        client_ip = data.get("ip_addr") or get_client_ip(request)
         client_browser = data.get("browser") or request.headers.get("User-Agent", "Web Client")
         log_audit("unknown", login_id, login_id, "External", "Failed Authentication",
                   f"Failed login attempt for '{login_id}'. Invalid credentials entered.",
@@ -931,7 +977,7 @@ def api_login():
 
     if app_status == "Pending":
         conn.close()
-        client_ip = data.get("ip_addr") or request.remote_addr or "127.0.0.1"
+        client_ip = data.get("ip_addr") or get_client_ip(request)
         client_browser = data.get("browser") or request.headers.get("User-Agent", "Web Client")
         log_audit(uid, real_uname, name, dept, "Pending Registration Login Attempt",
                   f"Unapproved employee account '{real_uname}' attempted login before administrator accepted registration.",
@@ -943,7 +989,7 @@ def api_login():
 
     if app_status == "Rejected":
         conn.close()
-        client_ip = data.get("ip_addr") or request.remote_addr or "127.0.0.1"
+        client_ip = data.get("ip_addr") or get_client_ip(request)
         client_browser = data.get("browser") or request.headers.get("User-Agent", "Web Client")
         log_audit(uid, real_uname, name, dept, "Rejected Registration Login Attempt",
                   f"Rejected employee account '{real_uname}' attempted login.",
@@ -955,7 +1001,7 @@ def api_login():
 
     if not is_active:
         conn.close()
-        client_ip = data.get("ip_addr") or request.remote_addr or "127.0.0.1"
+        client_ip = data.get("ip_addr") or get_client_ip(request)
         client_browser = data.get("browser") or request.headers.get("User-Agent", "Web Client")
         log_audit(uid, real_uname, name, dept, "Locked Account Access Attempt",
                   f"Disabled employee account '{real_uname}' attempted login.",
@@ -981,7 +1027,7 @@ def api_login():
     client_device_id = data.get("device_id") or f"DEV-{abs(hash(real_uname)) % 90000 + 10000}"
     client_browser = data.get("browser") or request.headers.get("User-Agent", "Chrome 127.0")
     client_os = data.get("os") or "Windows 11"
-    client_ip = data.get("ip_addr") or request.remote_addr or f"192.168.1.{abs(hash(real_uname)) % 200 + 10}"
+    client_ip = data.get("ip_addr") or get_client_ip(request)
     client_location = data.get("location") or "Bengaluru, India"
     login_time = data.get("login_time") or datetime.now().isoformat()
     device_label = f"{client_os} ({client_browser})"
@@ -1833,7 +1879,9 @@ def employee_update_location():
 def get_live_system_location():
     """
     Returns authentic live physical location resolved dynamically in real-time.
-    No hardcoded cities or mock random values.
+    Uses reverse-geocoding for client GPS coordinates, or resolves the caller's
+    public IP (via proxy headers on Render) so cloud hosting never returns the
+    server's data-center location.
     """
     req_data = request.json if request.is_json else {}
     lat = req_data.get('latitude') or request.args.get('lat')
@@ -1844,22 +1892,34 @@ def get_live_system_location():
     # 1. Reverse-geocode if coordinates provided
     if lat and lon:
         try:
-            url = f"https://nominatim.openstreetmap.org/reverse?lat={lat}&lon={lon}&format=json&zoom=18&addressdetails=1"
+            url = f"https://nominatim.openstreetmap.org/reverse?lat={urllib.parse.quote(str(lat))}&lon={urllib.parse.quote(str(lon))}&format=json&zoom=18&addressdetails=1"
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=5) as response:
                 res = json.loads(response.read().decode('utf-8'))
                 if res.get('display_name'):
                     addr_data = res.get('address', {})
+                    city = (
+                        addr_data.get('city')
+                        or addr_data.get('town')
+                        or addr_data.get('village')
+                        or addr_data.get('municipality')
+                        or addr_data.get('suburb')
+                        or addr_data.get('state_district')
+                        or addr_data.get('county')
+                        or ''
+                    )
+                    state = addr_data.get('state') or ''
+                    country = addr_data.get('country') or ''
                     # Build clean, accurate, and deduplicated street address
                     parts = [
                         addr_data.get('building') or addr_data.get('amenity') or addr_data.get('house_name'),
                         (f"{addr_data.get('house_number')}, " if addr_data.get('house_number') else '') + (addr_data.get('road') or ''),
                         addr_data.get('neighbourhood') or addr_data.get('suburb') or addr_data.get('quarter'),
                         addr_data.get('city_district'),
-                        addr_data.get('city') or addr_data.get('town') or addr_data.get('village') or addr_data.get('municipality') or 'Bengaluru',
-                        addr_data.get('state') or 'Karnataka',
+                        city,
+                        state,
                         addr_data.get('postcode'),
-                        addr_data.get('country') or 'India'
+                        country
                     ]
                     clean_parts = []
                     for p in parts:
@@ -1868,15 +1928,13 @@ def get_live_system_location():
                             clean_parts.append(p_str)
                     
                     full_formatted_addr = ", ".join(clean_parts) if len(clean_parts) >= 3 else res['display_name']
-                    city = addr_data.get('city') or addr_data.get('town') or addr_data.get('village') or addr_data.get('suburb') or 'Bengaluru'
-                    state = addr_data.get('state') or 'Karnataka'
-                    country = addr_data.get('country') or 'India'
+                    short_loc = ", ".join([x for x in (city, state, country) if x]) or res['display_name']
                     
                     return jsonify({
                         "success": True,
                         "address": full_formatted_addr,
                         "raw_display_name": res['display_name'],
-                        "shortLocation": f"{city}, {state}, {country}",
+                        "shortLocation": short_loc,
                         "city": city,
                         "state": state,
                         "country": country,
@@ -1888,36 +1946,84 @@ def get_live_system_location():
         except Exception:
             pass
 
-    # 2. Live network IP geolocation lookup
-    try:
-        req_ip = urllib.request.Request("https://ipwho.is/", headers={'Accept': 'application/json'})
-        with urllib.request.urlopen(req_ip, timeout=4) as response:
-            ip_data = json.loads(response.read().decode('utf-8'))
-            if ip_data.get('success') is not False:
-                ip_lat = ip_data.get('latitude')
-                ip_lon = ip_data.get('longitude')
-                full_addr = f"{ip_data.get('city', 'Bengaluru')}, {ip_data.get('region', 'Karnataka')}, {ip_data.get('country', 'India')}"
-                if ip_data.get('postal'):
-                    full_addr += f" - {ip_data['postal']}"
-                
-                return jsonify({
-                    "success": True,
-                    "address": full_addr,
-                    "shortLocation": f"{ip_data.get('city', 'Bengaluru')}, {ip_data.get('region', 'Karnataka')}, {ip_data.get('country', 'India')}",
-                    "city": ip_data.get('city', 'Bengaluru'),
-                    "state": ip_data.get('region', 'Karnataka'),
-                    "country": ip_data.get('country', 'India'),
-                    "postal": ip_data.get('postal', ''),
-                    "latitude": ip_lat,
-                    "longitude": ip_lon,
-                    "ip": ip_data.get('ip'),
-                    "isp": ip_data.get('connection', {}).get('isp', ''),
-                    "source": "Live Network IP Geolocation"
-                })
-    except Exception:
-        pass
+    # 2. Live network IP geolocation lookup using the REAL client IP (never the cloud server IP)
+    requested_ip = (req_data.get('ip') or request.args.get('ip') or '').strip()
+    client_ip = requested_ip if is_public_ip(requested_ip) else get_client_ip(request)
+    is_cloud_env = bool(os.environ.get("RENDER") or os.environ.get("DYNO") or os.environ.get("VERCEL"))
 
-    # 3. Verified environment address fallback
+    lookup_urls = []
+    if is_public_ip(client_ip):
+        encoded_ip = urllib.parse.quote(client_ip)
+        lookup_urls = [
+            ("ipwho", f"https://ipwho.is/{encoded_ip}"),
+            ("ipapi", f"https://ipapi.co/{encoded_ip}/json/"),
+        ]
+    elif not is_cloud_env:
+        # Local development (127.0.0.1 / private LAN): resolve local machine's public ISP IP
+        lookup_urls = [
+            ("ipwho", "https://ipwho.is/"),
+            ("ipapi", "https://ipapi.co/json/"),
+        ]
+
+    for provider, lookup_url in lookup_urls:
+        try:
+            req_ip = urllib.request.Request(lookup_url, headers=headers)
+            with urllib.request.urlopen(req_ip, timeout=4) as response:
+                ip_data = json.loads(response.read().decode('utf-8'))
+                if provider == "ipwho" and ip_data.get('success') is not False and ip_data.get('city'):
+                    city = ip_data.get('city', '')
+                    state = ip_data.get('region', '')
+                    country = ip_data.get('country', '')
+                    postal = ip_data.get('postal', '')
+                    short_loc = ", ".join([x for x in (city, state, country) if x])
+                    full_addr = f"{short_loc} - {postal}" if postal else short_loc
+                    return jsonify({
+                        "success": True,
+                        "address": full_addr,
+                        "shortLocation": short_loc,
+                        "city": city,
+                        "state": state,
+                        "country": country,
+                        "postal": postal,
+                        "latitude": ip_data.get('latitude'),
+                        "longitude": ip_data.get('longitude'),
+                        "ip": ip_data.get('ip') or client_ip,
+                        "isp": ip_data.get('connection', {}).get('isp', ''),
+                        "source": "Live Network IP Geolocation"
+                    })
+                if provider == "ipapi" and not ip_data.get('error') and ip_data.get('city'):
+                    city = ip_data.get('city', '')
+                    state = ip_data.get('region', '')
+                    country = ip_data.get('country_name', '')
+                    postal = ip_data.get('postal', '')
+                    short_loc = ", ".join([x for x in (city, state, country) if x])
+                    full_addr = f"{short_loc} - {postal}" if postal else short_loc
+                    return jsonify({
+                        "success": True,
+                        "address": full_addr,
+                        "shortLocation": short_loc,
+                        "city": city,
+                        "state": state,
+                        "country": country,
+                        "postal": postal,
+                        "latitude": ip_data.get('latitude'),
+                        "longitude": ip_data.get('longitude'),
+                        "ip": ip_data.get('ip') or client_ip,
+                        "isp": ip_data.get('org', ''),
+                        "source": "Live Network IP Geolocation"
+                    })
+        except Exception:
+            continue
+
+    # 3. Do not masquerade a cloud server location as the user's physical location
+    if is_cloud_env:
+        return jsonify({
+            "success": False,
+            "error": "Client public IP geolocation unavailable from proxy headers",
+            "client_ip": client_ip
+        })
+
+    # Local offline fallback
     return jsonify({
         "success": True,
         "address": "Bengaluru, Karnataka, India",
@@ -3832,7 +3938,7 @@ def api_mfa_verify():
     urole = payload["role"]
 
     sid = str(uuid.uuid4())
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or f"10.0.{hash(username)%5}.{hash(username)%200+1}")
+    ip = get_client_ip(request)
     device_str = device_info.get("device_name", "Office Device" if urole == "employee" else "Admin Console Workstation")
     dev_id = device_info.get("device_id", f"DEV-{abs(hash(username))%90000+10000}")
 
@@ -4547,7 +4653,7 @@ def employee_download_workspace_file():
         name = payload["name"]
         dept = payload["department"]
         sid = payload.get("session_id", str(uuid.uuid4()))
-        ip = payload.get("ip", request.remote_addr or "127.0.0.1")
+        ip = payload.get("ip", get_client_ip(request))
         device = payload.get("device", "Workstation")
     except Exception:
         return jsonify({"error": "Invalid or missing token"}), 401

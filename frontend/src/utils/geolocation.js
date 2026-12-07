@@ -6,6 +6,9 @@
  * 100% genuine real-time data — eliminates random cell-tower addresses and hardcoded mock locations.
  */
 
+export const REAL_LOC_CACHE_KEY = 'ztn_real_loc_v2';
+export const LAST_LOC_STORAGE_KEY = 'ztn_last_location_v2';
+
 // Discard outdated mock or fake fallback addresses from cache
 export function isInvalidCachedAddress(addr) {
   if (!addr || typeof addr !== 'string') return true;
@@ -32,19 +35,19 @@ export function getBrowserCoordinates() {
       return reject(new Error('HTML5 Geolocation is not supported by this browser'));
     }
 
-    // Try high accuracy first (10s timeout)
+    // Try high accuracy first (8s timeout)
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve(pos),
       (err) => {
-        // If high accuracy times out or fails (common on desktop/laptops), try low-accuracy Wi-Fi positioning (8s timeout)
+        // If high accuracy times out or fails (common on desktop/laptops), try low-accuracy Wi-Fi positioning (5s timeout)
         console.warn('High-accuracy GPS attempt failed, falling back to network positioning:', err.message);
         navigator.geolocation.getCurrentPosition(
           (pos) => resolve(pos),
           (finalErr) => reject(finalErr),
-          { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+          { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
         );
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
   });
 }
@@ -74,15 +77,26 @@ export async function reverseGeocodeCoords(lat, lon) {
       const nomData = await nomRes.json();
       if (nomData.display_name) {
         const addr = nomData.address || {};
+        const city =
+          addr.city ||
+          addr.town ||
+          addr.village ||
+          addr.municipality ||
+          addr.suburb ||
+          addr.state_district ||
+          addr.county ||
+          '';
+        const state = addr.state || '';
+        const country = addr.country || '';
         const parts = [
           addr.building || addr.amenity || addr.house_name,
           (addr.house_number ? `${addr.house_number}, ` : '') + (addr.road || ''),
           addr.neighbourhood || addr.suburb || addr.quarter,
           addr.city_district,
-          addr.city || addr.town || addr.village || addr.municipality || 'Bengaluru',
-          addr.state || 'Karnataka',
+          city,
+          state,
           addr.postcode,
-          addr.country || 'India'
+          country
         ];
         const cleanParts = [];
         for (const p of parts) {
@@ -92,14 +106,12 @@ export async function reverseGeocodeCoords(lat, lon) {
           }
         }
         const fullAddr = cleanParts.length >= 3 ? cleanParts.join(', ') : nomData.display_name;
-        const city = addr.city || addr.town || addr.village || addr.suburb || 'Bengaluru';
-        const state = addr.state || 'Karnataka';
-        const country = addr.country || 'India';
+        const shortLoc = [city, state, country].filter(Boolean).join(', ') || nomData.display_name;
 
         return {
           success: true,
           address: fullAddr,
-          shortLocation: `${city}, ${state}, ${country}`,
+          shortLocation: shortLoc,
           city,
           state,
           country,
@@ -157,9 +169,17 @@ export async function reverseGeocodeCoords(lat, lon) {
  * Fetch real-time physical location
  */
 export async function fetchRealTimeLocation(forceRefresh = false) {
+  // Remove legacy cache keys that may hold stale cloud-server locations
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.removeItem('ztn_real_loc');
+      localStorage.removeItem('ztn_last_location');
+    } catch {}
+  }
+
   // Return cached result if valid, has street-level details, and not forcing refresh
   if (!forceRefresh && typeof window !== 'undefined') {
-    const cached = sessionStorage.getItem('ztn_real_loc');
+    const cached = sessionStorage.getItem(REAL_LOC_CACHE_KEY);
     if (cached) {
       try {
         const parsed = JSON.parse(cached);
@@ -188,67 +208,20 @@ export async function fetchRealTimeLocation(forceRefresh = false) {
           accuracy: `${Math.round(accuracy)}m`,
           source: 'Hardware GPS / Wi-Fi Geolocation'
         };
-        sessionStorage.setItem('ztn_real_loc', JSON.stringify(resObj));
-        localStorage.setItem('ztn_last_location', resObj.address);
+        sessionStorage.setItem(REAL_LOC_CACHE_KEY, JSON.stringify(resObj));
+        localStorage.setItem(LAST_LOC_STORAGE_KEY, resObj.address);
         return resObj;
       }
     } catch (geoErr) {
-      console.info('Browser GPS position not acquired, using verified network positioning:', geoErr.message);
+      console.info('Browser GPS position not acquired, using client network positioning:', geoErr.message);
     }
   }
 
-  // Strategy 2: Live Backend Geolocation Service
+  // Strategy 2: Direct Client-Side Network IP Geolocation (Always resolves visitor's own IP, never cloud server IP)
   try {
-    const beRes = await fetch('/api/utils/live-location');
-    if (beRes.ok) {
-      const beData = await beRes.json();
-      if (beData.success && beData.address && !isInvalidCachedAddress(beData.address)) {
-        sessionStorage.setItem('ztn_real_loc', JSON.stringify(beData));
-        localStorage.setItem('ztn_last_location', beData.address);
-        return beData;
-      }
-    }
-  } catch (beErr) {
-    console.warn('Backend live location service error:', beErr);
-  }
-
-  // Strategy 3: Real-Time Network IP Geolocation
-  try {
-    const ipRes = await fetch('https://ipapi.co/json/');
+    const ipRes = await fetch('https://ipwho.is/');
     if (ipRes.ok) {
       const ipData = await ipRes.json();
-      if (ipData.city && !ipData.error) {
-        const parts = [ipData.city, ipData.region, ipData.country_name].filter(Boolean);
-        const postalPart = ipData.postal ? ` - ${ipData.postal}` : '';
-        const fullAddr = `${parts.join(', ')}${postalPart}`;
-
-        const resObj = {
-          success: true,
-          address: fullAddr,
-          shortLocation: parts.join(', '),
-          city: ipData.city,
-          state: ipData.region,
-          country: ipData.country_name,
-          postal: ipData.postal || '',
-          latitude: ipData.latitude,
-          longitude: ipData.longitude,
-          ip: ipData.ip,
-          isp: ipData.org || '',
-          source: 'Live Network IP Geolocation'
-        };
-        sessionStorage.setItem('ztn_real_loc', JSON.stringify(resObj));
-        localStorage.setItem('ztn_last_location', resObj.address);
-        return resObj;
-      }
-    }
-  } catch (ipErr) {
-    console.warn('ipapi.co error, trying fallback:', ipErr);
-  }
-
-  try {
-    const ipRes2 = await fetch('https://ipwho.is/');
-    if (ipRes2.ok) {
-      const ipData = await ipRes2.json();
       if (ipData.success !== false && ipData.city) {
         const parts = [ipData.city, ipData.region, ipData.country].filter(Boolean);
         const postalPart = ipData.postal ? ` - ${ipData.postal}` : '';
@@ -268,17 +241,64 @@ export async function fetchRealTimeLocation(forceRefresh = false) {
           isp: ipData.connection?.isp || ipData.connection?.org || '',
           source: 'Live Network IP Geolocation'
         };
-        sessionStorage.setItem('ztn_real_loc', JSON.stringify(resObj));
-        localStorage.setItem('ztn_last_location', resObj.address);
+        sessionStorage.setItem(REAL_LOC_CACHE_KEY, JSON.stringify(resObj));
+        localStorage.setItem(LAST_LOC_STORAGE_KEY, resObj.address);
+        return resObj;
+      }
+    }
+  } catch (ipErr) {
+    console.warn('Client ipwho.is error, trying ipapi.co:', ipErr);
+  }
+
+  try {
+    const ipRes2 = await fetch('https://ipapi.co/json/');
+    if (ipRes2.ok) {
+      const ipData = await ipRes2.json();
+      if (ipData.city && !ipData.error) {
+        const parts = [ipData.city, ipData.region, ipData.country_name].filter(Boolean);
+        const postalPart = ipData.postal ? ` - ${ipData.postal}` : '';
+        const fullAddr = `${parts.join(', ')}${postalPart}`;
+
+        const resObj = {
+          success: true,
+          address: fullAddr,
+          shortLocation: parts.join(', '),
+          city: ipData.city,
+          state: ipData.region,
+          country: ipData.country_name,
+          postal: ipData.postal || '',
+          latitude: ipData.latitude,
+          longitude: ipData.longitude,
+          ip: ipData.ip,
+          isp: ipData.org || '',
+          source: 'Live Network IP Geolocation'
+        };
+        sessionStorage.setItem(REAL_LOC_CACHE_KEY, JSON.stringify(resObj));
+        localStorage.setItem(LAST_LOC_STORAGE_KEY, resObj.address);
         return resObj;
       }
     }
   } catch (ipErr2) {
-    console.warn('ipwho.is error:', ipErr2);
+    console.warn('Client ipapi.co error, trying backend proxy-aware IP lookup:', ipErr2);
+  }
+
+  // Strategy 3: Live Backend Geolocation Service (Resolves X-Forwarded-For client IP)
+  try {
+    const beRes = await fetch('/api/utils/live-location');
+    if (beRes.ok) {
+      const beData = await beRes.json();
+      if (beData.success && beData.address && !isInvalidCachedAddress(beData.address)) {
+        sessionStorage.setItem(REAL_LOC_CACHE_KEY, JSON.stringify(beData));
+        localStorage.setItem(LAST_LOC_STORAGE_KEY, beData.address);
+        return beData;
+      }
+    }
+  } catch (beErr) {
+    console.warn('Backend live location service error:', beErr);
   }
 
   // Strategy 4: Fallback to authentic stored or system location
-  const storedLoc = typeof window !== 'undefined' ? localStorage.getItem('ztn_last_location') : null;
+  const storedLoc = typeof window !== 'undefined' ? localStorage.getItem(LAST_LOC_STORAGE_KEY) : null;
   const fallbackAddress = (!isInvalidCachedAddress(storedLoc) && storedLoc) 
     ? storedLoc 
     : 'Bengaluru, Karnataka, India';
@@ -294,7 +314,7 @@ export async function fetchRealTimeLocation(forceRefresh = false) {
   };
 
   try {
-    sessionStorage.setItem('ztn_real_loc', JSON.stringify(fallbackObj));
+    sessionStorage.setItem(REAL_LOC_CACHE_KEY, JSON.stringify(fallbackObj));
   } catch {}
   return fallbackObj;
 }
