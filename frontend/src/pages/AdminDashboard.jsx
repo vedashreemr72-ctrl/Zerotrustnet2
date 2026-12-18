@@ -18,8 +18,11 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'sessions', 'employees', 'notifications', 'devices', 'mfa_events', 'appeals', 'registrations'
+  const [employeeFilter, setEmployeeFilter] = useState('all'); // 'all', 'online', 'blocked', 'critical'
+  const [sessionFilter, setSessionFilter] = useState('all'); // 'all', 'active'
   const [actionMsg, setActionMsg] = useState('');
   const [selectedEmployeeLoc, setSelectedEmployeeLoc] = useState(null);
+  const consoleSectionRef = useRef(null);
 
   // Step-Up MFA Modal state
   const [stepUpModalOpen, setStepUpModalOpen] = useState(false);
@@ -443,77 +446,152 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
       )}
 
       {/* Top 6 Executive SOC KPI Cards Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: '0.85rem',
-        marginBottom: '1.2rem'
-      }}>
-        {/* Card 1: Employees Online */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(16, 185, 129, 0.06)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
-          <div className="val" style={{ color: '#10b981', fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.employees_online !== undefined ? stats.employees_online : (employees.length || 12)}
-          </div>
-          <div className="lbl" style={{ color: '#a7f3d0', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>🟢</span> Employees Online
-          </div>
-        </div>
+      {(() => {
+        const jumpToConsole = () => {
+          setTimeout(() => {
+            consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 40);
+        };
 
-        {/* Card 2: Sessions Active */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(0, 245, 255, 0.05)', border: '1px solid rgba(0, 245, 255, 0.25)' }}>
-          <div className="val" style={{ color: '#00f5ff', fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.sessions_active !== undefined ? stats.sessions_active : (sessions.filter(s => s.is_active).length || 14)}
-          </div>
-          <div className="lbl" style={{ color: '#38bdf8', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>📡</span> Sessions Active
-          </div>
-        </div>
+        return (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gap: '0.85rem',
+            marginBottom: '1.2rem'
+          }}>
+            {/* Card 1: Employees Online */}
+            <button
+              type="button"
+              onClick={() => {
+                setEmployeeFilter('online');
+                setActiveTab('employees');
+                jumpToConsole();
+              }}
+              title="Click to view online employees"
+              className={`zt-metric-tile clickable ${activeTab === 'employees' && employeeFilter === 'online' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(16, 185, 129, 0.06)', border: '1px solid rgba(16, 185, 129, 0.25)' }}
+            >
+              <div className="val" style={{ color: '#10b981', fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.employees_online !== undefined ? stats.employees_online : (employees.length || 12)}
+              </div>
+              <div className="lbl" style={{ color: '#a7f3d0', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>🟢</span> Employees Online
+              </div>
+              <div className="tile-hint" style={{ color: '#6ee7b7' }}>View Online Members →</div>
+            </button>
 
-        {/* Card 3: Critical Alerts */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-          <div className="val critical" style={{ fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.critical_alerts !== undefined ? stats.critical_alerts : (maliciousCount || 2)}
-          </div>
-          <div className="lbl" style={{ color: '#fca5a5', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>🔴</span> Critical Alerts
-          </div>
-        </div>
+            {/* Card 2: Sessions Active */}
+            <button
+              type="button"
+              onClick={() => {
+                setSessionFilter('active');
+                setActiveTab('sessions');
+                jumpToConsole();
+              }}
+              title="Click to view active sessions"
+              className={`zt-metric-tile clickable ${activeTab === 'sessions' && sessionFilter === 'active' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(0, 245, 255, 0.05)', border: '1px solid rgba(0, 245, 255, 0.25)' }}
+            >
+              <div className="val" style={{ color: '#00f5ff', fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.sessions_active !== undefined ? stats.sessions_active : (sessions.filter(s => s.is_active).length || 14)}
+              </div>
+              <div className="lbl" style={{ color: '#38bdf8', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>📡</span> Sessions Active
+              </div>
+              <div className="tile-hint" style={{ color: '#38bdf8' }}>View Active Sessions →</div>
+            </button>
 
-        {/* Card 4: Blocked Users */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-          <div className="val" style={{ color: '#a78bfa', fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.blocked_users !== undefined ? stats.blocked_users : employees.filter(e => e.is_active === 0).length}
-          </div>
-          <div className="lbl" style={{ color: '#c4b5fd', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>🔒</span> Blocked Users
-          </div>
-        </div>
+            {/* Card 3: Critical Alerts */}
+            <button
+              type="button"
+              onClick={() => {
+                setEmployeeFilter('critical');
+                setActiveTab('employees');
+                jumpToConsole();
+              }}
+              title="Click to view critical-risk employees"
+              className={`zt-metric-tile clickable ${activeTab === 'employees' && employeeFilter === 'critical' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)' }}
+            >
+              <div className="val critical" style={{ fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.critical_alerts !== undefined ? stats.critical_alerts : (maliciousCount || 2)}
+              </div>
+              <div className="lbl" style={{ color: '#fca5a5', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>🔴</span> Critical Alerts
+              </div>
+              <div className="tile-hint" style={{ color: '#fca5a5' }}>View Critical Members →</div>
+            </button>
 
-        {/* Card 5: Risk Average */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(245, 158, 11, 0.06)', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-          <div className="val" style={{ color: '#f59e0b', fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.risk_average !== undefined ? stats.risk_average : (employees.reduce((a, b) => a + (b.risk_score || 0), 0) / (employees.length || 1)).toFixed(1)} <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>/100</span>
-          </div>
-          <div className="lbl" style={{ color: '#fde68a', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>⚡</span> Risk Average
-          </div>
-        </div>
+            {/* Card 4: Blocked Users */}
+            <button
+              type="button"
+              onClick={() => {
+                setEmployeeFilter('blocked');
+                setActiveTab('employees');
+                jumpToConsole();
+              }}
+              title="Click to view blocked/locked users"
+              className={`zt-metric-tile clickable ${activeTab === 'employees' && employeeFilter === 'blocked' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.3)' }}
+            >
+              <div className="val" style={{ color: '#a78bfa', fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.blocked_users !== undefined ? stats.blocked_users : employees.filter(e => e.is_active === 0).length}
+              </div>
+              <div className="lbl" style={{ color: '#c4b5fd', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>🔒</span> Blocked Users
+              </div>
+              <div className="tile-hint" style={{ color: '#c4b5fd' }}>View Blocked Users →</div>
+            </button>
 
-        {/* Card 6: Security Score */}
-        <div className="zt-metric-tile" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-          <div className="val safe" style={{ fontSize: '1.75rem', fontWeight: 'bold' }}>
-            {stats.security_score}%
+            {/* Card 5: Risk Average */}
+            <button
+              type="button"
+              onClick={() => {
+                setEmployeeFilter('all');
+                setActiveTab('employees');
+                jumpToConsole();
+              }}
+              title="Click to inspect all employee risk scores"
+              className={`zt-metric-tile clickable ${activeTab === 'employees' && employeeFilter === 'all' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(245, 158, 11, 0.06)', border: '1px solid rgba(245, 158, 11, 0.25)' }}
+            >
+              <div className="val" style={{ color: '#f59e0b', fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.risk_average !== undefined ? stats.risk_average : (employees.reduce((a, b) => a + (b.risk_score || 0), 0) / (employees.length || 1)).toFixed(1)} <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>/100</span>
+              </div>
+              <div className="lbl" style={{ color: '#fde68a', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>⚡</span> Risk Average
+              </div>
+              <div className="tile-hint" style={{ color: '#fde68a' }}>View Risk Breakdown →</div>
+            </button>
+
+            {/* Card 6: Security Score */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('overview');
+                jumpToConsole();
+              }}
+              title="Click to view Threat Overview and Security Score trend"
+              className={`zt-metric-tile clickable ${activeTab === 'overview' ? 'is-selected' : ''}`}
+              style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)' }}
+            >
+              <div className="val safe" style={{ fontSize: '1.75rem', fontWeight: 'bold' }}>
+                {stats.security_score}%
+              </div>
+              <div className="lbl" style={{ color: '#a7f3d0', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                <span>🛡️</span> Security Score
+              </div>
+              <div className="tile-hint" style={{ color: '#6ee7b7' }}>View Threat Overview →</div>
+            </button>
           </div>
-          <div className="lbl" style={{ color: '#a7f3d0', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
-            <span>🛡️</span> Security Score
-          </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* 🧭 SOC OPERATIONAL COMMAND & NAVIGATION CONSOLE           */}
       {/* ======================================================== */}
-      <div className="zt-console-container">
+      <div ref={consoleSectionRef} className="zt-console-container">
         {/* Header Strip with Cockpit Label & Summary */}
         <div className="zt-console-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -607,9 +685,12 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
             </span>
           </button>
 
-          {/* Button 2: Active Sessions (7) */}
+          {/* Button 2: Active Sessions */}
           <button
-            onClick={() => setActiveTab('sessions')}
+            onClick={() => {
+              setSessionFilter('all');
+              setActiveTab('sessions');
+            }}
             className={`zt-console-btn ${activeTab === 'sessions' ? 'active' : ''}`}
           >
             <div className="zt-console-btn-title">
@@ -627,7 +708,10 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
 
           {/* Button 3: Employees & User Management */}
           <button
-            onClick={() => setActiveTab('employees')}
+            onClick={() => {
+              setEmployeeFilter('all');
+              setActiveTab('employees');
+            }}
             className={`zt-console-btn ${activeTab === 'employees' ? 'active' : ''}`}
           >
             <div className="zt-console-btn-title">
@@ -915,10 +999,48 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
       </>
     )}
 
-      {activeTab === 'sessions' && (
+      {activeTab === 'sessions' && (() => {
+        const activeOnlyCount = sessions.filter(s => s.is_active).length;
+        const filteredSessions = sessionFilter === 'active'
+          ? sessions.filter(s => s.is_active)
+          : sessions;
+
+        return (
         <div>
-          <div className="zt-section-title">
-            <Activity size={18} /> Continuous Session Monitoring & Session Revocation
+          <div className="zt-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Activity size={18} /> Continuous Session Monitoring & Session Revocation
+            </span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setSessionFilter('active')}
+                className="zt-btn zt-btn-sec"
+                style={{
+                  padding: '0.3rem 0.7rem',
+                  fontSize: '0.74rem',
+                  borderColor: sessionFilter === 'active' ? '#00f5ff' : undefined,
+                  color: sessionFilter === 'active' ? '#00f5ff' : undefined,
+                  background: sessionFilter === 'active' ? 'rgba(0, 245, 255, 0.12)' : undefined
+                }}
+              >
+                📡 Active Only ({activeOnlyCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSessionFilter('all')}
+                className="zt-btn zt-btn-sec"
+                style={{
+                  padding: '0.3rem 0.7rem',
+                  fontSize: '0.74rem',
+                  borderColor: sessionFilter === 'all' ? '#00f5ff' : undefined,
+                  color: sessionFilter === 'all' ? '#00f5ff' : undefined,
+                  background: sessionFilter === 'all' ? 'rgba(0, 245, 255, 0.12)' : undefined
+                }}
+              >
+                All Sessions ({sessions.length})
+              </button>
+            </div>
           </div>
           <div className="zt-card">
             <div className="zt-table-container">
@@ -939,7 +1061,13 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.map((sess, idx) => (
+                  {filteredSessions.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} style={{ textAlign: 'center', padding: '1.25rem', color: '#94a3b8' }}>
+                        No sessions match this filter.
+                      </td>
+                    </tr>
+                  ) : filteredSessions.map((sess, idx) => (
                     <tr key={idx}>
                       <td style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#00f5ff' }}>{sess.id.substring(0, 8)}...</td>
                       <td>
@@ -1008,13 +1136,95 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {activeTab === 'employees' && (
+      {activeTab === 'employees' && (() => {
+        const activeSessionsList = sessions.filter(s => s.is_active);
+        const onlineUserIds = new Set(activeSessionsList.map(s => s.user_id));
+        const onlineEmployeesCount = employees.filter(e => onlineUserIds.has(e.id)).length;
+        const blockedEmployeesCount = employees.filter(e => e.is_active === 0).length;
+        const criticalEmployeesCount = employees.filter(e => (e.severity || '').includes('Critical') || (e.risk_score || 0) >= 80).length;
+
+        const employeeIdSet = new Set(employees.map(e => e.id));
+        const onlineAdmins = Array.from(
+          new Map(
+            activeSessionsList
+              .filter(s => !employeeIdSet.has(s.user_id))
+              .map(s => [s.user_id, s])
+          ).values()
+        );
+
+        const filteredEmployees = employees.filter(emp => {
+          if (employeeFilter === 'online') return onlineUserIds.has(emp.id);
+          if (employeeFilter === 'blocked') return emp.is_active === 0;
+          if (employeeFilter === 'critical') return (emp.severity || '').includes('Critical') || (emp.risk_score || 0) >= 80;
+          return true;
+        });
+
+        return (
         <div>
-          <div className="zt-section-title">
-            <Users size={18} /> Monitored Employees & Automated Account Lockout Control
+          <div className="zt-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Users size={18} /> Monitored Employees & Automated Account Lockout Control
+            </span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { key: 'all', label: `All (${employees.length})` },
+                { key: 'online', label: `🟢 Online (${onlineEmployeesCount})` },
+                { key: 'critical', label: `🔴 Critical (${criticalEmployeesCount})` },
+                { key: 'blocked', label: `🔒 Blocked (${blockedEmployeesCount})` }
+              ].map(f => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setEmployeeFilter(f.key)}
+                  className="zt-btn zt-btn-sec"
+                  style={{
+                    padding: '0.3rem 0.7rem',
+                    fontSize: '0.74rem',
+                    borderColor: employeeFilter === f.key ? '#00f5ff' : undefined,
+                    color: employeeFilter === f.key ? '#00f5ff' : undefined,
+                    background: employeeFilter === f.key ? 'rgba(0, 245, 255, 0.12)' : undefined
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {employeeFilter === 'online' && onlineAdmins.length > 0 && (
+            <div style={{
+              marginBottom: '0.9rem',
+              padding: '0.6rem 0.9rem',
+              borderRadius: '8px',
+              background: 'rgba(0, 245, 255, 0.06)',
+              border: '1px solid rgba(0, 245, 255, 0.25)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+              fontSize: '0.78rem',
+              color: '#cbd5e1'
+            }}>
+              <span>
+                Also currently online with active sessions: <strong>{onlineAdmins.map(a => `${a.name || a.username} (${a.role || 'admin'})`).join(', ')}</strong>
+              </span>
+              <button
+                type="button"
+                className="zt-btn zt-btn-sec"
+                style={{ padding: '0.22rem 0.6rem', fontSize: '0.72rem' }}
+                onClick={() => {
+                  setSessionFilter('active');
+                  setActiveTab('sessions');
+                }}
+              >
+                View Active Sessions →
+              </button>
+            </div>
+          )}
 
           {/* Pending Registration Requests Alert Card */}
           {regRequests.filter(r => r.approval_status === 'Pending').length > 0 && (
@@ -1115,7 +1325,13 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.map((emp, idx) => {
+                  {filteredEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: '1.25rem', color: '#94a3b8' }}>
+                        No members match this filter.
+                      </td>
+                    </tr>
+                  ) : filteredEmployees.map((emp, idx) => {
                     const isLocked = emp.is_active === 0;
                     const fullCurLoc = formatFullLocation(emp.current_login_location);
                     const fullBaseLoc = formatFullLocation(emp.baseline_location);
@@ -1230,7 +1446,8 @@ export default function AdminDashboard({ token, user, onLogout, isActive = true 
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'notifications' && (
         <div>

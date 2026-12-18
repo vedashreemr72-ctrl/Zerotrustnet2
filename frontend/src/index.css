@@ -505,7 +505,37 @@ body.resizing-sidebar {
   position: relative;
   overflow: hidden;
   box-shadow: var(--card-shadow);
-  transition: background 0.3s ease, border-color 0.25s ease;
+  transition: background 0.3s ease, border-color 0.25s ease, transform 0.18s ease, box-shadow 0.25s ease;
+}
+
+button.zt-metric-tile.clickable {
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+button.zt-metric-tile.clickable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 245, 255, 0.14);
+}
+
+button.zt-metric-tile.clickable:focus-visible {
+  outline: 2px solid #00f5ff;
+  outline-offset: 2px;
+}
+
+button.zt-metric-tile.clickable.is-selected {
+  box-shadow: 0 0 0 1px rgba(0, 245, 255, 0.55), 0 8px 22px rgba(0, 245, 255, 0.16);
+}
+
+.zt-metric-tile .tile-hint {
+  margin-top: 0.45rem;
+  font-size: 0.66rem;
+  color: #64748b;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  font-weight: 700;
 }
 
 .zt-metric-tile::before {
